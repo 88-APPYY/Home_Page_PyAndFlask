@@ -21,8 +21,10 @@ cached_github_user_info = None
 cached_github_timestamp = 0
 GITHUB_CACHE_DURATION = 3600  # 缓存1小时
 
+# 全局配置变量
+config = None
+
 # 读取配置文件
-@app.before_first_request
 def load_config():
     global config
     try:
@@ -51,6 +53,9 @@ def load_config():
         # 保存默认配置
         with open('config.json', 'w', encoding='utf-8') as f:
             json.dump(config, f, indent=2, ensure_ascii=False)
+
+# 应用启动时加载配置
+load_config()
 
 # 创建通用的GitHub API请求函数
 def make_github_request(url, timeout=5):
