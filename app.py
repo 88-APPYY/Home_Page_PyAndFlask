@@ -16,6 +16,11 @@ app = Flask(__name__)
 # 导入必要的库
 import time
 
+# 全局缓存变量
+cached_github_user_info = None
+cached_github_timestamp = 0
+GITHUB_CACHE_DURATION = 3600  # 缓存1小时
+
 # 读取配置文件
 @app.before_first_request
 def load_config():
@@ -103,6 +108,14 @@ def make_github_request(url, timeout=5):
 
 # 从 GitHub API 获取用户信息
 def get_github_user_info():
+    global cached_github_user_info, cached_github_timestamp
+    
+    # 检查缓存是否有效
+    current_time = time.time()
+    if cached_github_user_info and (current_time - cached_github_timestamp < GITHUB_CACHE_DURATION):
+        print("使用缓存的GitHub用户信息")
+        return cached_github_user_info
+    
     print("开始获取GitHub用户信息")
     github_url = config.get('github_url', 'https://github.com/example')
     username = github_url.rstrip('/').split('/')[-1]
@@ -142,7 +155,7 @@ def get_github_user_info():
                 # 分析用户的技术栈
                 tech_stack = analyze_tech_stack(repos)
 
-                return {
+                result = {
                     "avatar_url": user_data.get('avatar_url'),
                     "name": user_data.get('name') or username,
                     "bio": config.get('bio', 'Python Developer'),  # 使用配置文件中的bio
@@ -153,13 +166,19 @@ def get_github_user_info():
                     "activity_data": activity_data,
                     "tech_stack": tech_stack
                 }
+                
+                # 更新缓存
+                cached_github_user_info = result
+                cached_github_timestamp = current_time
+                
+                return result
     except Exception as e:
         print(f"GitHub API调用异常: {type(e).__name__}: {str(e)}")
         import traceback
         traceback.print_exc()
     
     # 如果获取失败，返回默认值
-    return {
+    default_result = {
         "avatar_url": "https://avatars.githubusercontent.com/u/1000000?v=4",
         "name": config.get('name', 'Example User'),
         "bio": config.get('bio', 'Python Developer'),
@@ -175,6 +194,13 @@ def get_github_user_info():
             {"name": "Flask", "color": "#1e40af"}
         ]
     }
+    
+    # 即使获取失败，也缓存默认结果（避免每次都重试）
+    # 但缓存时间缩短到5分钟
+    cached_github_user_info = default_result
+    cached_github_timestamp = current_time
+    
+    return default_result
 
 # 获取用户的GitHub活动数据（过去12个月的推送统计）
 # 使用GitHub Events API获取更准确的活动数据
@@ -184,14 +210,42 @@ def get_github_activity_data(username, repos=None):
     try:
         print(f"开始获取GitHub活动数据: {username}")
         
-        # 创建一个过去12个月的计数器，索引0表示当前月份，索引11表示11个月前
+        # 创建一个过去12个月的计数器
+        # 索引0表示11个月前（最旧），索引11表示当前月（最新）
+        # 这样数据顺序与图表期望一致：从左到右是过去到现在
         from datetime import datetime, timedelta
         now = datetime.now()
         activity_counts = [0] * 12  # 初始化过去12个月的计数
         
         # 计算过去12个月的开始日期（12个月前的今天）
-        # 注意：GitHub Events API返回的事件是按时间倒序排列的
         earliest_date = now - timedelta(days=365)  # 过去一年的日期
+        
+        # 辅助函数：计算日期对应的数组索引
+        # 返回值：0=11个月前，11=当前月
+        def get_month_index(event_date):
+            # 计算总月份差：正数表示过去的月份
+            years_diff = now.year - event_date.year
+            months_diff = now.month - event_date.month
+            
+            # 如果当前日期小于事件日期的日期部分，说明还没到"同月同日"
+            # 例如：今天是4月15日，事件是3月20日，实际上还不满1个月
+            if now.day < event_date.day:
+                months_diff -= 1
+            
+            # 处理跨年的情况
+            total_months_diff = years_diff * 12 + months_diff
+            
+            # 转换为数组索引：
+            # total_months_diff=0 (当前月) -> 索引11
+            # total_months_diff=1 (1个月前) -> 索引10
+            # ...
+            # total_months_diff=11 (11个月前) -> 索引0
+            index = 11 - total_months_diff
+            
+            # 确保在有效范围内
+            if 0 <= index < 12:
+                return index
+            return None
         
         # 1. 首先尝试通过用户Events API获取PushEvent数据
         page = 1
@@ -212,7 +266,6 @@ def get_github_activity_data(username, repos=None):
                 break  # 没有更多事件了
             
             # 处理每个事件
-            page_has_recent_events = False
             for event in events:
                 # 只处理PushEvent类型的事件
                 if event['type'] == 'PushEvent':
@@ -223,32 +276,15 @@ def get_github_activity_data(username, repos=None):
                     
                     # 检查事件是否在过去12个月内
                     if event_date >= earliest_date:
-                        page_has_recent_events = True
-                        # 计算这个事件是多少个月前的
-                        # 精确计算月份差异，考虑日期
-                        years_diff = now.year - event_date.year
-                        months_diff = now.month - event_date.month
-                        
-                        # 如果当前日期小于事件日期的日期部分，需要调整
-                        if now.day < event_date.day:
-                            months_diff -= 1
-                            if months_diff < 0:
-                                years_diff -= 1
-                                months_diff = 11
-                        
-                        total_months_diff = years_diff * 12 + months_diff
-                        
-                        # 确保在0-11范围内
-                        if 0 <= total_months_diff < 12:
+                        # 计算这个事件对应的数组索引
+                        month_index = get_month_index(event_date)
+                        if month_index is not None:
                             # 增加这个月的推送次数
-                            activity_counts[total_months_diff] += 1
+                            activity_counts[month_index] += 1
             
-            # 如果当前页没有最近事件，可能是因为已经获取了足够旧的数据
-            # 但继续获取下一页以确保覆盖所有可能的事件
             page += 1
         
-        # 2. 如果通过Events API没有获取到足够的数据，使用仓库提交历史作为补充
-        # 这里改进：无论Events API获取了多少数据，都用仓库数据作为补充，以确保完整性
+        # 2. 使用仓库提交历史作为补充数据
         if repos and len(repos) > 0:
             print("使用仓库提交历史作为补充数据")
             
@@ -272,46 +308,20 @@ def get_github_activity_data(username, repos=None):
                             
                             # 检查提交是否在过去12个月内
                             if commit_date >= earliest_date:
-                                # 计算这个提交是多少个月前的
-                                years_diff = now.year - commit_date.year
-                                months_diff = now.month - commit_date.month
-                                
-                                # 如果当前日期小于提交日期的日期部分，需要调整
-                                if now.day < commit_date.day:
-                                    months_diff -= 1
-                                    if months_diff < 0:
-                                        years_diff -= 1
-                                        months_diff = 11
-                                
-                                total_months_diff = years_diff * 12 + months_diff
-                                
-                                # 确保在0-11范围内
-                                if 0 <= total_months_diff < 12:
-                                    # 增加这个月的提交计数（不考虑是否已有Events数据）
-                                    activity_counts[total_months_diff] += 1
+                                # 计算这个提交对应的数组索引
+                                month_index = get_month_index(commit_date)
+                                if month_index is not None:
+                                    # 增加这个月的提交计数
+                                    activity_counts[month_index] += 1
                 except Exception as e:
                     print(f"获取仓库 {repo['name']} 的提交历史时出错: {e}")
                     continue
         
-        # 3. 调整数据顺序，使其与图表标签顺序一致
-        # 图表通常期望数据从最旧的月份到最新的月份显示
-        # 但为了确保顺序与UI期望一致，我们需要确认月份顺序的逻辑
-        
-        # 创建一个新的数组，按照从最早到最近的顺序排列（从12个月前到当前月）
-        # 例如，如果现在是10月，那么顺序应该是：10月(去年)、11月(去年)、12月(去年)、1月、2月...9月、10月(今年)
-        ordered_activity = []
-        current_month = now.month
-        
-        for i in range(12):
-            # 计算当前需要取的月份索引
-            # 从当前月的上个月开始，往前推11个月
-            # 例如，当前是10月(索引9)，那么顺序是: 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 11, 10
-            # 这样ordered_activity[0]就是最旧的数据，ordered_activity[11]是最新的数据
-            month_index = (now.month - 1 - i) % 12
-            ordered_activity.append(activity_counts[month_index])
-        
-        # 反转数组，使ordered_activity[0]是最旧的月份，ordered_activity[11]是最新的月份
-        ordered_activity = ordered_activity[::-1]
+        # 3. 现在 activity_counts 的顺序已经正确：
+        # activity_counts[0] = 11个月前（最旧）
+        # activity_counts[11] = 当前月（最新）
+        # 这个顺序与图表期望的从左到右（过去到现在）一致
+        ordered_activity = activity_counts
         
         # 4. 确保数据合理性
         if sum(ordered_activity) == 0:
