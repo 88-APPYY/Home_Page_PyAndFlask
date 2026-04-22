@@ -82,52 +82,54 @@
                 transform: translateY(-5px);
                 box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
             }
-            /* 云母效果和边框光效 */
-            .glass-panel {
-                background: rgba(255, 255, 255, 0.6);
-                backdrop-filter: blur(10px);
-                -webkit-backdrop-filter: blur(10px);
-                border: 1px solid rgba(255, 255, 255, 0.3);
-                box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.1);
-                position: relative;
-                overflow: hidden;
-            }
-            .glass-panel::after {
-                content: '';
-                position: absolute;
-                top: 0;
-                left: 0;
-                right: 0;
-                height: 1px;
-                background: linear-gradient(90deg, transparent, {{ config.theme.primary_color }}, transparent);
-                animation: border-glow 4s ease-in-out infinite;
-            }
-            .glass-panel::before {
-                content: '';
-                position: absolute;
-                bottom: 0;
-                left: 0;
-                right: 0;
-                height: 1px;
-                background: linear-gradient(90deg, transparent, {{ config.theme.secondary_color }}, transparent);
-                animation: border-glow 4s ease-in-out infinite reverse;
-            }
-            /* 深色模式下的边框光效 */
-            .dark .glass-panel::after {
-                background: linear-gradient(90deg, transparent, {{ config.theme.dark_primary_color }}, transparent);
-            }
-            .dark .glass-panel::before {
-                background: linear-gradient(90deg, transparent, {{ config.theme.dark_secondary_color }}, transparent);
-            }
-            .dark .glass-panel {
-                background: rgba(17, 24, 39, 0.6);
-                border: 1px solid rgba(255, 255, 255, 0.1);
-                box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
-            }
-            @keyframes border-glow {
-                0%, 100% { opacity: 0.3; }
-                50% { opacity: 1; }
-            }
+        }
+    </style>
+    <style>
+        /* 云母效果和边框光效 */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.6);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.1);
+            position: relative;
+            overflow: hidden;
+        }
+        .glass-panel::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, {{ config.theme.primary_color }}, transparent);
+            animation: border-glow 4s ease-in-out infinite;
+        }
+        .glass-panel::before {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, {{ config.theme.secondary_color }}, transparent);
+            animation: border-glow 4s ease-in-out infinite reverse;
+        }
+        /* 深色模式下的边框光效 */
+        .dark .glass-panel::after {
+            background: linear-gradient(90deg, transparent, {{ config.theme.dark_primary_color }}, transparent);
+        }
+        .dark .glass-panel::before {
+            background: linear-gradient(90deg, transparent, {{ config.theme.dark_secondary_color }}, transparent);
+        }
+        .dark .glass-panel {
+            background: rgba(17, 24, 39, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+        }
+        @keyframes border-glow {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 1; }
         }
     </style>
     <style>
@@ -136,18 +138,19 @@
         }
         
         /* 背景样式 */
+        {% if background_exists %}
         body {
-            {% if background_exists %}
             background-color: #121212;
-            {% endif %}
         }
-        
+        .dark body {
+            background-color: #121212;
+        }
+        {% else %}
         /* 在没有背景图片时使用默认背景色 */
-        {% if not background_exists %}
         body {
             background-color: #f9fafb; /* bg-gray-50 的实际颜色值 */
         }
-        body.dark {
+        .dark body {
             background-color: #111827; /* bg-gray-900 的实际颜色值 */
         }
         {% endif %}
